@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MTF声音女性化 — 声道共振峰交互演示</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: linear-gradient(180deg, #faf8f5, #f0f7f5);
+  color: #333;
+  min-height: 100vh;
+}
+.header {
+  text-align: center;
+  padding: 18px 20px 14px;
+  background: linear-gradient(135deg, #f0ebe3, #e8f4f4);
+  border-bottom: 1px solid #ddd;
+}
+.header h1 { font-size: 22px; color: #2c5f5f; font-weight: 600; }
+.header p { font-size: 13px; color: #666; margin-top: 4px; }
+.main-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 16px;
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.canvas-container {
+  position: relative;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  overflow: hidden;
+}
+#anatomyCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.9);
+  font-size: 14px;
+  color: #666;
+}
+.loading-overlay.hidden { display: none; }
+.control-panel {
+  padding: 18px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+.control-group { display: flex; flex-direction: column; gap: 5px; }
+.control-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #444;
+  display: flex;
+  justify-content: space-between;
+}
+.control-group label span { color: #2c5f5f; font-size: 12px; }
+.control-group .scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #999;
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: #e0e0e0;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #478c8a;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+}
+.btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn {
+  padding: 7px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  background: #f8f6f3;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.btn:hover { background: #e8f4f2; border-color: #73aaa8; }
+.btn-voice {
+  background: #e7f4f2;
+  color: #244e4f;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 12px;
+  width: 100%;
+  border: 1px solid #3f8885;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+.btn-voice:hover { background: #d4ece9; }
+.btn-voice.active { background: #315f60; color: #fff; border-color: #315f60; }
+.formant-readout {
+  background: #f8f6f3;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+.formant-readout .f-item { font-size: 11px; color: #666; }
+.formant-readout .f-val { display: block; font-weight: 700; font-size: 16px; margin-top: 2px; }
+.f1-color { color: #d1534f; }
+.f2-color { color: #2777b8; }
+.f3-color { color: #6d5fb5; }
+.insight-text {
+  font-size: 12px; color: #555; line-height: 1.6;
+  padding: 10px 12px; background: #f0f7f5;
+  border-left: 3px solid #478c8a; border-radius: 4px;
+}
+.spectrum-section {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 0 16px 20px;
+}
+.spectrum-wrapper {
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  padding: 14px;
+}
+.spectrum-wrapper h3 { font-size: 14px; color: #444; margin-bottom: 8px; }
+#spectrumCanvas { display: block; width: 100%; height: 160px; }
+@media (max-width: 900px) {
+  .main-layout { grid-template-columns: 1fr; }
+  .control-panel { max-height: none; }
+}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>MTF声音女性化 — 声道共振峰交互演示</h1>
+  <p>调整滑块观察声道形态变化与共振峰频率的关系 · 基于源-滤波器理论</p>
+</div>
+<div class="main-layout">
+  <div class="canvas-container">
+    <canvas id="anatomyCanvas"></canvas>
+    <div class="loading-overlay" id="loadingOverlay">正在加载解剖底图...</div>
+  </div>
+  <div class="control-panel">
+    <button class="btn-voice" id="btnVoice">发声</button>
+    <div class="control-group">
+      <label>舌位前后 <span id="valFront">50</span></label>
+      <input type="range" id="sliderFront" min="0" max="100" value="50">
+      <div class="scale"><span>后缩/咽腔化</span><span>前移/舌前腔缩短</span></div>
+    </div>
+    <div class="control-group">
+      <label>舌位高低 <span id="valHeight">50</span></label>
+      <input type="range" id="sliderHeight" min="0" max="100" value="50">
+      <div class="scale"><span>低位/开口</span><span>高位/贴近硬腭</span></div>
+    </div>
+    <div class="control-group">
+      <label>舌骨上肌群 <span id="valSupra">30</span></label>
+      <input type="range" id="sliderSupra" min="0" max="100" value="30">
+      <div class="scale"><span>放松</span><span>舌骨上提前移</span></div>
+    </div>
+    <div class="control-group">
+      <label>甲状舌骨肌 <span id="valThyro">25</span></label>
+      <input type="range" id="sliderThyro" min="0" max="100" value="25">
+      <div class="scale"><span>喉位低</span><span>甲状软骨上提</span></div>
+    </div>
+    <div class="btn-group">
+      <button class="btn" data-preset="neutral">中性</button>
+      <button class="btn" data-preset="a">/a/</button>
+      <button class="btn" data-preset="i">/i/</button>
+      <button class="btn" data-preset="u">/u/</button>
+      <button class="btn" data-preset="bright">明亮</button>
+    </div>
+    <div class="formant-readout">
+      <div class="f-item">F1 开口度<span class="f-val f1-color" id="f1Val">---</span></div>
+      <div class="f-item">F2 前后度<span class="f-val f2-color" id="f2Val">---</span></div>
+      <div class="f-item">F3 高频边界<span class="f-val f3-color" id="f3Val">---</span></div>
+    </div>
+    <div class="insight-text" id="insightText">调整滑块开始探索声道形态与共振峰的关系。</div>
+  </div>
+</div>
+<div class="spectrum-section">
+  <div class="spectrum-wrapper">
+    <h3>共振峰频谱（实时）</h3>
+    <canvas id="spectrumCanvas"></canvas>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// MAIN APPLICATION
+// ============================================================
+const CANVAS_W = 1024;
+const CANVAS_H = 768;
+
+const canvas = document.getElementById('anatomyCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = CANVAS_W;
+canvas.height = CANVAS_H;
+
+const specCanvas = document.getElementById('spectrumCanvas');
+const specCtx = specCanvas.getContext('2d');
+
+// Resize spectrum canvas
+function resizeSpectrumCanvas() {
+  const rect = specCanvas.getBoundingClientRect();
+  specCanvas.width = rect.width * window.devicePixelRatio;
+  specCanvas.height = rect.height * window.devicePixelRatio;
+  specCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+}
+resizeSpectrumCanvas();
+window.addEventListener('resize', resizeSpectrumCanvas);
+
+// --- STATE ---
+const state = { front: 50, height: 50, supra: 30, thyro: 25 };
+let formantValues = { f1: 0, f2: 0, f3: 0 };
+let isVocalizing = false;
+let animStartTime = 0;
+let animRAF = null;
+
+// --- PRESETS ---
+const presets = {
+  neutral: { front: 50, height: 50, supra: 30, thyro: 25 },
+  a: { front: 36, height: 12, supra: 30, thyro: 25 },
+  i: { front: 92, height: 90, supra: 64, thyro: 68 },
+  u: { front: 12, height: 82, supra: 42, thyro: 48 },
+  bright: { front: 82, height: 70, supra: 76, thyro: 82 }
+};
+
+// --- ANCHOR POINTS (calibrated to anatomy_base.png at 1024x768) ---
+// These define where anatomical structures sit relative to the base image
+const ANCHORS = {
+  palateStart: { x: 240, y: 310 },
+  palateApex: { x: 400, y: 270 },
+  palateEnd: { x: 530, y: 300 },
+  jawFront: { x: 280, y: 500 },
+  jawBack: { x: 520, y: 480 },
+  pharynxTop: { x: 600, y: 310 },
+  pharynxMid: { x: 610, y: 420 },
+  pharynxBottom: { x: 600, y: 550 },
+  hyoidDefault: { x: 560, y: 500 },
+  thyroidDefault: { x: 570, y: 590 },
+  tracheaTop: { x: 565, y: 650 },
+  lipFront: { x: 180, y: 370 },
+};
+
+// --- LOAD BASE IMAGE ---
+const baseImg = new Image();
+baseImg.src = 'anatomy_base.png';
+baseImg.onload = () => {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+  update();
+};
+baseImg.onerror = () => {
+  document.getElementById('loadingOverlay').textContent = '底图加载失败，请确认 anatomy_base.png 在同目录下';
+};
+
+// --- FORMANT CALCULATION ---
+function calcFormants() {
+  const f = state.front / 100;
+  const h = state.height / 100;
+  const s = state.supra / 100;
+  const t = state.thyro / 100;
+  const low = 1 - h;
+  const back = 1 - f;
+  const f1 = Math.round(Math.max(300, Math.min(1000,
+    360 + low * 560 + t * 55 + s * 30 - f * h * 45)));
+  const f2 = Math.round(Math.max(700, Math.min(2850,
+    930 + f * 1160 + h * 150 + t * 350 + s * 115 - back * low * 180)));
+  const f3 = Math.round(Math.max(2200, Math.min(3520,
+    2380 + f * 240 + h * 190 + t * 440 + s * 130)));
+  return { f1, f2, f3 };
+}
+
+// --- HELPER FUNCTIONS ---
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+// --- DRAWING: TONGUE ---
+function drawTongue(ctx) {
+  const f = state.front / 100;
+  const h = state.height / 100;
+  const low = 1 - h;
+  const back = 1 - f;
+
+  const tipX = lerp(300, 210, f);
+  const tipY = lerp(400, 340, h);
+  const peakX = lerp(460, 320, f);
+  const peakY = lerp(420, 290, h);
+  const rootX = lerp(560, 520, f);
+  const rootY = lerp(480, 430, h);
+  const baseY = lerp(500, 470, h);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.bezierCurveTo(
+    tipX + 40, tipY - 25 * h,
+    peakX - 60, peakY + 15,
+    peakX, peakY
+  );
+  ctx.bezierCurveTo(
+    peakX + 50, peakY + 8,
+    rootX - 40, rootY - 25,
+    rootX, rootY
+  );
+  ctx.bezierCurveTo(
+    rootX + 5, baseY + 10,
+    peakX + 20, baseY + 15,
+    tipX + 30, tipY + 40
+  );
+  ctx.bezierCurveTo(
+    tipX + 10, tipY + 25,
+    tipX - 5, tipY + 10,
+    tipX, tipY
+  );
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(tipX, peakY, tipX, baseY + 20);
+  grad.addColorStop(0, '#f08c98');
+  grad.addColorStop(0.5, '#d75f72');
+  grad.addColorStop(1, '#aa394d');
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = '#8c3045';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Midline highlight
+  ctx.beginPath();
+  ctx.moveTo(tipX + 25, tipY - 3);
+  ctx.quadraticCurveTo(peakX, peakY - 6, rootX - 30, rootY - 15);
+  ctx.strokeStyle = 'rgba(255, 180, 190, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// --- DRAWING: HYOID BONE ---
+function getHyoidPos() {
+  const s = state.supra / 100;
+  return {
+    x: ANCHORS.hyoidDefault.x - s * 18,
+    y: ANCHORS.hyoidDefault.y - s * 60
+  };
+}
+
+function drawHyoid(ctx) {
+  const pos = getHyoidPos();
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pos.x - 22, pos.y);
+  ctx.quadraticCurveTo(pos.x, pos.y + 14, pos.x + 22, pos.y);
+  ctx.strokeStyle = '#9b7f4c';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.strokeStyle = '#f8f2df';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// --- DRAWING: THYROID CARTILAGE + VOCAL FOLDS ---
+function getThyroidPos() {
+  const s = state.supra / 100;
+  const t = state.thyro / 100;
+  return {
+    x: ANCHORS.thyroidDefault.x - t * 10,
+    y: ANCHORS.thyroidDefault.y - s * 18 - t * 65
+  };
+}
+
+function drawThyroidCartilage(ctx, time) {
+  const pos = getThyroidPos();
+  const tx = pos.x, ty = pos.y;
+
+  ctx.save();
+  // Shield shape
+  ctx.beginPath();
+  ctx.moveTo(tx - 28, ty - 25);
+  ctx.lineTo(tx + 5, ty - 42);
+  ctx.lineTo(tx + 35, ty - 22);
+  ctx.lineTo(tx + 30, ty + 28);
+  ctx.lineTo(tx - 5, ty + 38);
+  ctx.lineTo(tx - 32, ty + 12);
+  ctx.closePath();
+  ctx.fillStyle = '#b7d98f';
+  ctx.fill();
+  ctx.strokeStyle = '#5f8044';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Internal line
+  ctx.beginPath();
+  ctx.moveTo(tx - 5, ty - 30);
+  ctx.quadraticCurveTo(tx + 15, ty, tx - 2, ty + 30);
+  ctx.strokeStyle = '#6f934d';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Vocal folds
+  if (isVocalizing && time !== undefined) {
+    const phase = Math.sin(time * 30);
+    const gap = 3 + phase * 4;
+    ctx.beginPath();
+    ctx.moveTo(tx - 16, ty - gap);
+    ctx.quadraticCurveTo(tx, ty - gap - 3, tx + 16, ty - gap);
+    ctx.moveTo(tx - 16, ty + gap);
+    ctx.quadraticCurveTo(tx, ty + gap + 3, tx + 16, ty + gap);
+    ctx.strokeStyle = '#5e3846';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(tx - 16, ty - 2);
+    ctx.quadraticCurveTo(tx, ty - 5, tx + 16, ty - 2);
+    ctx.moveTo(tx - 16, ty + 2);
+    ctx.quadraticCurveTo(tx, ty + 5, tx + 16, ty + 2);
+    ctx.strokeStyle = '#5e3846';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// --- DRAWING: MUSCLES ---
+function drawMuscles(ctx) {
+  const s = state.supra / 100;
+  const t = state.thyro / 100;
+  const hyoid = getHyoidPos();
+  const thyroid = getThyroidPos();
+
+  ctx.save();
+  // Suprahyoid muscles (jaw → hyoid)
+  ctx.beginPath();
+  ctx.moveTo(ANCHORS.jawFront.x + 20, ANCHORS.jawFront.y - 10);
+  ctx.quadraticCurveTo(
+    (ANCHORS.jawFront.x + hyoid.x) / 2 + 10,
+    (ANCHORS.jawFront.y + hyoid.y) / 2 - s * 30,
+    hyoid.x - 15, hyoid.y + 5
+  );
+  ctx.strokeStyle = `rgba(182, 63, 85, ${0.4 + s * 0.5})`;
+  ctx.lineWidth = 5 + s * 8;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Second suprahyoid fiber
+  ctx.beginPath();
+  ctx.moveTo(ANCHORS.jawBack.x - 40, ANCHORS.jawBack.y - 20);
+  ctx.quadraticCurveTo(
+    (ANCHORS.jawBack.x + hyoid.x) / 2 - 20,
+    (ANCHORS.jawBack.y + hyoid.y) / 2 - s * 20,
+    hyoid.x + 10, hyoid.y + 8
+  );
+  ctx.strokeStyle = `rgba(207, 104, 119, ${0.35 + s * 0.45})`;
+  ctx.lineWidth = 3 + s * 5;
+  ctx.stroke();
+
+  // Thyrohyoid muscle (hyoid → thyroid)
+  ctx.beginPath();
+  ctx.moveTo(hyoid.x + 5, hyoid.y + 12);
+  ctx.lineTo(thyroid.x - 5, thyroid.y - 35);
+  ctx.strokeStyle = `rgba(166, 49, 73, ${0.4 + t * 0.5})`;
+  ctx.lineWidth = 6 + t * 9;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// --- DRAWING: LABELS ---
+function drawLabels(ctx) {
+  const hyoid = getHyoidPos();
+  const thyroid = getThyroidPos();
+  const f = state.front / 100;
+  const h = state.height / 100;
+
+  ctx.save();
+  ctx.font = '600 14px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#2c5f5f';
+  ctx.shadowColor = 'rgba(255,255,255,0.8)';
+  ctx.shadowBlur = 4;
+
+  // Tongue label
+  const tongueX = lerp(400, 300, f);
+  const tongueY = lerp(450, 380, h) + 30;
+  ctx.fillText('舌头', tongueX, tongueY);
+
+  // Hyoid label
+  ctx.fillText('舌骨', hyoid.x + 30, hyoid.y - 5);
+
+  // Thyroid label
+  ctx.fillText('甲状软骨', thyroid.x + 40, thyroid.y + 5);
+
+  ctx.font = '12px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#666';
+  ctx.fillText('舌骨上肌群', (ANCHORS.jawFront.x + hyoid.x) / 2 - 30,
+    (ANCHORS.jawFront.y + hyoid.y) / 2 - 15);
+  ctx.fillText('甲状舌骨肌', (hyoid.x + thyroid.x) / 2 + 20,
+    (hyoid.y + thyroid.y) / 2 - 10);
+  ctx.fillText('声带', thyroid.x - 15, thyroid.y + 50);
+
+  ctx.restore();
+}
+
+// --- DRAWING: VOICE ANIMATION (WAVE PULSES) ---
+function drawVoiceAnimation(ctx, time) {
+  if (!isVocalizing) return;
+  const f1Rate = lerp(2, 8, (formantValues.f1 - 300) / 700);
+  const f2Rate = lerp(3, 12, (formantValues.f2 - 700) / 2150);
+
+  const thyroid = getThyroidPos();
+  const hyoid = getHyoidPos();
+  const f = state.front / 100;
+  const h = state.height / 100;
+
+  // Pharyngeal path (F1 wave - red)
+  const pharynxPoints = [
+    [thyroid.x, thyroid.y - 40],
+    [thyroid.x - 5, thyroid.y - 70],
+    [hyoid.x - 10, hyoid.y + 20],
+    [ANCHORS.pharynxTop.x - 20, ANCHORS.pharynxTop.y + 30]
+  ];
+
+  // Oral path (F2 wave - blue)
+  const oralPoints = [
+    [ANCHORS.pharynxTop.x - 40, ANCHORS.pharynxTop.y + 20],
+    [lerp(460, 380, f), lerp(350, 310, h)],
+    [lerp(350, 280, f), lerp(360, 320, h)],
+    [ANCHORS.lipFront.x + 30, ANCHORS.lipFront.y]
+  ];
+
+  const phase1 = time * f1Rate * Math.PI * 2;
+  const phase2 = time * f2Rate * Math.PI * 2;
+
+  // Draw F1 wave in pharynx
+  ctx.save();
+  ctx.globalAlpha = 0.6;
+  drawWavePath(ctx, pharynxPoints, phase1, 6, 3, '#d1534f');
+  // Draw F2 wave in oral cavity
+  drawWavePath(ctx, oralPoints, phase2, 8, 4, '#2777b8');
+  ctx.restore();
+
+  // Glottal glow
+  ctx.save();
+  const glowPhase = Math.sin(time * 25);
+  const glowR = 18 + glowPhase * 6;
+  const grad = ctx.createRadialGradient(
+    thyroid.x, thyroid.y, 0, thyroid.x, thyroid.y, glowR);
+  grad.addColorStop(0, `rgba(255, 200, 100, ${0.4 + glowPhase * 0.2})`);
+  grad.addColorStop(1, 'rgba(255, 200, 100, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(thyroid.x, thyroid.y, glowR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWavePath(ctx, points, phase, amplitude, cycles, color) {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const [x, y] = sampleCatmull(points, t);
+    const [nx, ny] = getNormalAtT(points, t);
+    const wave = Math.sin(t * Math.PI * 2 * cycles + phase) * amplitude;
+    const px = x + nx * wave;
+    const py = y + ny * wave;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+function sampleCatmull(points, t) {
+  const n = points.length - 1;
+  const segment = Math.min(Math.floor(t * n), n - 1);
+  const local = t * n - segment;
+  const p0 = points[Math.max(0, segment - 1)];
+  const p1 = points[segment];
+  const p2 = points[Math.min(n, segment + 1)];
+  const p3 = points[Math.min(n, segment + 2)];
+  const tt = local, tt2 = tt * tt, tt3 = tt2 * tt;
+  const x = 0.5 * ((2*p1[0]) + (-p0[0]+p2[0])*tt +
+    (2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*tt2 +
+    (-p0[0]+3*p1[0]-3*p2[0]+p3[0])*tt3);
+  const y = 0.5 * ((2*p1[1]) + (-p0[1]+p2[1])*tt +
+    (2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*tt2 +
+    (-p0[1]+3*p1[1]-3*p2[1]+p3[1])*tt3);
+  return [x, y];
+}
+
+function getNormalAtT(points, t) {
+  const dt = 0.01;
+  const [x1, y1] = sampleCatmull(points, Math.max(0, t - dt));
+  const [x2, y2] = sampleCatmull(points, Math.min(1, t + dt));
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  return [-dy / len, dx / len];
+}
+
+// --- SPECTRUM DISPLAY ---
+function drawSpectrum() {
+  const W = specCanvas.width / window.devicePixelRatio;
+  const H = specCanvas.height / window.devicePixelRatio;
+  const pad = { left: 50, right: 20, top: 15, bottom: 30 };
+  const maxFreq = 4000;
+
+  specCtx.save();
+  specCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+  specCtx.clearRect(0, 0, W, H);
+  specCtx.fillStyle = '#fffdf8';
+  specCtx.fillRect(0, 0, W, H);
+
+  // Frequency axis
+  specCtx.strokeStyle = '#eee';
+  specCtx.lineWidth = 1;
+  specCtx.font = '11px sans-serif';
+  specCtx.fillStyle = '#999';
+  specCtx.textAlign = 'center';
+  for (let hz = 500; hz <= 3500; hz += 500) {
+    const x = pad.left + (hz / maxFreq) * (W - pad.left - pad.right);
+    specCtx.beginPath();
+    specCtx.moveTo(x, pad.top);
+    specCtx.lineTo(x, H - pad.bottom);
+    specCtx.stroke();
+    specCtx.fillText(hz + '', x, H - pad.bottom + 14);
+  }
+  specCtx.textAlign = 'left';
+  specCtx.fillText('Hz', W - pad.right + 2, H - pad.bottom + 14);
+
+  // Spectral envelope
+  specCtx.beginPath();
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  for (let px = 0; px <= plotW; px++) {
+    const freq = (px / plotW) * maxFreq;
+    let amp = 0.03;
+    amp += gaussPeak(freq, formantValues.f1, 70, 1.0);
+    amp += gaussPeak(freq, formantValues.f2, 110, 0.75);
+    amp += gaussPeak(freq, formantValues.f3, 140, 0.5);
+    const x = pad.left + px;
+    const y = H - pad.bottom - amp * plotH;
+    if (px === 0) specCtx.moveTo(x, y);
+    else specCtx.lineTo(x, y);
+  }
+  specCtx.lineTo(pad.left + plotW, H - pad.bottom);
+  specCtx.lineTo(pad.left, H - pad.bottom);
+  specCtx.closePath();
+  specCtx.fillStyle = 'rgba(71, 140, 138, 0.12)';
+  specCtx.fill();
+  specCtx.strokeStyle = '#478c8a';
+  specCtx.lineWidth = 2;
+  specCtx.stroke();
+
+  // Mark formant peaks
+  markPeak(specCtx, formantValues.f1, 'F1', '#d1534f', W, H, pad, maxFreq, plotH);
+  markPeak(specCtx, formantValues.f2, 'F2', '#2777b8', W, H, pad, maxFreq, plotH);
+  markPeak(specCtx, formantValues.f3, 'F3', '#6d5fb5', W, H, pad, maxFreq, plotH);
+
+  specCtx.restore();
+}
+
+function gaussPeak(freq, center, bw, amp) {
+  const x = (freq - center) / bw;
+  return amp * Math.exp(-0.5 * x * x);
+}
+
+function markPeak(ctx, freq, label, color, W, H, pad, maxFreq, plotH) {
+  const x = pad.left + (freq / maxFreq) * (W - pad.left - pad.right);
+  const amp = 0.03 + (label === 'F1' ? 1.0 : label === 'F2' ? 0.75 : 0.5);
+  const y = H - pad.bottom - amp * plotH;
+
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, H - pad.bottom);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(`${label}: ${freq} Hz`, x + 8, y - 5);
+  ctx.restore();
+}
+
+// --- INSIGHT TEXT ---
+function updateInsight() {
+  const f = state.front / 100;
+  const h = state.height / 100;
+  const s = state.supra / 100;
+  const t = state.thyro / 100;
+  const el = document.getElementById('insightText');
+
+  if (f > 0.74 && h > 0.62) {
+    el.textContent = `舌体前移并升高，舌前腔被压缩，F2 升至 ${formantValues.f2} Hz。这接近 /i/ 类明亮前元音的方向。`;
+  } else if (h < 0.25) {
+    el.textContent = `舌位降低，口腔开放，F1 升至 ${formantValues.f1} Hz。对应低元音 /a/ 的开口度趋势。`;
+  } else if (t > 0.7 && s > 0.58) {
+    el.textContent = `舌骨与甲状软骨同步上提，声道缩短，F2/F3 上移。训练时注意避免吞咽式挤压。`;
+  } else if (f < 0.25) {
+    el.textContent = `舌体后缩拉长舌前腔，F2 降至 ${formantValues.f2} Hz，音色偏暗偏后。`;
+  } else {
+    el.textContent = `中间构型：F1 受舌高控制最明显，F2 对舌前移和喉位上提最敏感，F3 反映整体声道缩短。`;
+  }
+}
+
+// --- MAIN RENDER ---
+function render(time) {
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Layer 1: Base image
+  if (baseImg.complete && baseImg.naturalWidth > 0) {
+    ctx.drawImage(baseImg, 0, 0, CANVAS_W, CANVAS_H);
+  }
+
+  // Layer 2: Interactive anatomy
+  drawMuscles(ctx);
+  drawTongue(ctx);
+  drawHyoid(ctx);
+  drawThyroidCartilage(ctx, time);
+
+  // Layer 3: Voice animation
+  if (isVocalizing && time !== undefined) {
+    const elapsed = (time - animStartTime) / 1000;
+    drawVoiceAnimation(ctx, elapsed);
+  }
+
+  // Layer 4: Labels
+  drawLabels(ctx);
+}
+
+// --- ANIMATION LOOP ---
+function animLoop(time) {
+  render(time);
+  if (isVocalizing) {
+    animRAF = requestAnimationFrame(animLoop);
+  }
+}
+
+// --- UPDATE ---
+function update() {
+  formantValues = calcFormants();
+
+  // Update display values
+  document.getElementById('valFront').textContent = state.front;
+  document.getElementById('valHeight').textContent = state.height;
+  document.getElementById('valSupra').textContent = state.supra;
+  document.getElementById('valThyro').textContent = state.thyro;
+  document.getElementById('f1Val').textContent = formantValues.f1 + ' Hz';
+  document.getElementById('f2Val').textContent = formantValues.f2 + ' Hz';
+  document.getElementById('f3Val').textContent = formantValues.f3 + ' Hz';
+
+  updateInsight();
+  drawSpectrum();
+
+  if (!isVocalizing) {
+    render();
+  }
+}
+
+// --- EVENT BINDINGS ---
+const sliderMap = {
+  sliderFront: 'front',
+  sliderHeight: 'height',
+  sliderSupra: 'supra',
+  sliderThyro: 'thyro'
+};
+
+Object.entries(sliderMap).forEach(([id, key]) => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    state[key] = Number(el.value);
+    update();
+  });
+});
+
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const p = presets[btn.dataset.preset];
+    if (!p) return;
+    Object.entries(p).forEach(([k, v]) => { state[k] = v; });
+    document.getElementById('sliderFront').value = state.front;
+    document.getElementById('sliderHeight').value = state.height;
+    document.getElementById('sliderSupra').value = state.supra;
+    document.getElementById('sliderThyro').value = state.thyro;
+    update();
+  });
+});
+
+document.getElementById('btnVoice').addEventListener('click', () => {
+  isVocalizing = !isVocalizing;
+  const btn = document.getElementById('btnVoice');
+  btn.textContent = isVocalizing ? '停止发声' : '发声';
+  btn.classList.toggle('active', isVocalizing);
+  if (isVocalizing) {
+    animStartTime = performance.now();
+    animRAF = requestAnimationFrame(animLoop);
+  } else {
+    if (animRAF) cancelAnimationFrame(animRAF);
+    animRAF = null;
+    render();
+  }
+});
+
+// Initial render
+update();
+</script>
+</body>
+</html>
